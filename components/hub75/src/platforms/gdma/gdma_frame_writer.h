@@ -153,7 +153,7 @@ class GdmaFrameWriter {
           const uint16_t pixel = slot[half];
           if (pixel == NONE)
             continue;
-          uint8_t r8, g8, b8;
+          uint8_t r8 = 0, g8 = 0, b8 = 0;
           read(pixel, r8, g8, b8);
           const uint32_t r = lut[r8] & 0xFF, g = lut[g8] & 0xFF, b = lut[b8] & 0xFF;
           const int shift = 3 * half;
