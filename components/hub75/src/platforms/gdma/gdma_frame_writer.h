@@ -12,14 +12,17 @@
 //    lower half), so no transform runs per frame;
 //  - both halves of a column are known together: each word is read and written once per bit plane (not twice), two
 //    columns at a time, plane after plane, from the start of the buffer to its end;
-//  - the bit planes of a pixel come from a 256-entry table that spreads the bits of a corrected value into bytes.
+//  - the bit planes of a pixel come from a 16-entry table that spreads the bits of a nibble into bytes, kept in the
+//    object (not in flash, which shares the bus and the cache with PSRAM), with 32-bit arithmetic only;
+//  - a row's colour bits are first gathered, already masked, plane by plane and two columns to a 32-bit word: the
+//    buffer pass is then a read, a mask and a write per word pair, close to what PSRAM allows (measured on an
+//    ESP32-S3: 4.7 ms for a read-modify-write of 96 KB, DMA running).
 //
 // The words it writes are the ones draw_pixels() writes, bit for bit, control bits included (test/host). Platform-free
 // (no ESP-IDF), so that the host test runs it.
 
 #pragma once
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -30,26 +33,18 @@
 
 namespace hub75 {
 
-namespace frame_writer_detail {
-
-// Bit i of a byte value moved to bit 0 of byte i: the planes of a corrected value
-constexpr std::array<uint64_t, 256> make_spread() {
-  std::array<uint64_t, 256> table{};
-  for (int value = 0; value < 256; value++) {
-    uint64_t spread = 0;
-    for (int bit = 0; bit < 8; bit++)
-      spread |= uint64_t((value >> bit) & 1) << (8 * bit);
-    table[value] = spread;
-  }
-  return table;
-}
-
-inline constexpr std::array<uint64_t, 256> SPREAD = make_spread();
-
-}  // namespace frame_writer_detail
-
 class GdmaFrameWriter {
  public:
+  GdmaFrameWriter() {
+    // Bit i of a nibble moved to bit 0 of byte i
+    for (uint32_t nibble = 0; nibble < 16; nibble++) {
+      uint32_t spread = 0;
+      for (int bit = 0; bit < 4; bit++)
+        spread |= ((nibble >> bit) & 1u) << (8 * bit);
+      spread_[nibble] = spread;
+    }
+  }
+
   // Where a pixel lands in the DMA buffers: its column (word) in each bit plane, its row buffer, and which half of
   // the panel (R2/G2/B2 bits rather than R1/G1/B1).
   struct Slot {
@@ -95,7 +90,7 @@ class GdmaFrameWriter {
         map_[(size_t(slot.row) * dma_width + slot.column) * 2 + (slot.is_lower ? 1 : 0)] = uint16_t(y * width + x);
       }
     }
-    planes_.assign(size_t(MAX_BIT_DEPTH) * dma_width, 0);
+    values_.assign(size_t(MAX_BIT_DEPTH) * dma_width, 0);
     masks_.assign(dma_width, 0);
     num_rows_ = num_rows;
     dma_width_ = dma_width;
@@ -119,62 +114,97 @@ class GdmaFrameWriter {
   template <typename RowBuffer>
   void write(RowBuffer *rows, const uint8_t *buffer, Hub75PixelFormat format, Hub75ColorOrder color_order,
              bool big_endian, const uint16_t *lut) {
-    using frame_writer_detail::SPREAD;
-    const size_t plane_stride = size_t(dma_width_) * 2;
-    const uint16_t *slot = map_.data();
-    for (uint16_t row = 0; row < num_rows_; row++) {
-      // The row's columns: the six colour bits of each plane, one byte per plane and column
-      for (uint16_t column = 0; column < dma_width_; column++, slot += 2) {
-        uint64_t bits = 0;
-        uint8_t mask = 0;
-        for (int half = 0; half < 2; half++) {
-          const uint16_t pixel = slot[half];
-          if (pixel == NONE)
-            continue;
-          uint8_t r8 = 0, g8 = 0, b8 = 0;
-          extract_rgb888_from_format(buffer, pixel, format, color_order, big_endian, r8, g8, b8);
-          const int shift = 3 * half;
-          bits |= (SPREAD[lut[r8] & 0xFF] | SPREAD[lut[g8] & 0xFF] << 1 | SPREAD[lut[b8] & 0xFF] << 2) << shift;
-          mask |= uint8_t(0x07 << shift);
-        }
-        masks_[column] = mask;
-        for (int bit = 0; bit < bit_depth_; bit++)
-          planes_[size_t(bit) * dma_width_ + column] = uint8_t(bits >> (8 * bit));
-      }
-      // Each plane from its start to its end, two words at a time
-      uint8_t *base = rows[row].data;
-      for (int bit = 0; bit < bit_depth_; bit++) {
-        uint8_t *plane = base + bit * plane_stride;
-        const uint8_t *values = &planes_[size_t(bit) * dma_width_];
-        uint16_t column = 0;
-        for (; column + 1 < dma_width_; column += 2) {
-          uint32_t words;
-          std::memcpy(&words, plane + column * 2, sizeof(words));
-          const uint32_t mask = uint32_t(masks_[column]) | uint32_t(masks_[column + 1]) << 16;
-          const uint32_t value = uint32_t(values[column]) | uint32_t(values[column + 1]) << 16;
-          words = (words & ~mask) | (value & mask);
-          std::memcpy(plane + column * 2, &words, sizeof(words));
-        }
-        if (column < dma_width_) {
-          uint16_t word;
-          std::memcpy(&word, plane + column * 2, sizeof(word));
-          word = uint16_t((word & ~masks_[column]) | (values[column] & masks_[column]));
-          std::memcpy(plane + column * 2, &word, sizeof(word));
-        }
-      }
+    // The usual formats with their layout known at compile time; any other through the generic extraction
+    if (format == Hub75PixelFormat::RGB888 && color_order == Hub75ColorOrder::BGR) {
+      write_rows(rows, lut, [buffer](uint32_t pixel, uint8_t &r, uint8_t &g, uint8_t &b) {
+        extract_rgb888_from_format(buffer, pixel, Hub75PixelFormat::RGB888, Hub75ColorOrder::BGR, false, r, g, b);
+      });
+    } else if (format == Hub75PixelFormat::RGB888 && color_order == Hub75ColorOrder::RGB) {
+      write_rows(rows, lut, [buffer](uint32_t pixel, uint8_t &r, uint8_t &g, uint8_t &b) {
+        extract_rgb888_from_format(buffer, pixel, Hub75PixelFormat::RGB888, Hub75ColorOrder::RGB, false, r, g, b);
+      });
+    } else {
+      write_rows(rows, lut, [=](uint32_t pixel, uint8_t &r, uint8_t &g, uint8_t &b) {
+        extract_rgb888_from_format(buffer, pixel, format, color_order, big_endian, r, g, b);
+      });
     }
   }
 
  private:
   static constexpr uint16_t NONE = 0xFFFF;  // A slot no pixel maps to
+  // Two 16-bit words of a buffer at once (the buffers are written as uint16_t elsewhere)
+  typedef uint32_t __attribute__((may_alias)) WordPair;
+
+  template <typename RowBuffer, typename Read>
+  void write_rows(RowBuffer *rows, const uint16_t *lut, Read read) {
+    // Locals: the compiler need not reload the members after each store through a byte pointer
+    const uint16_t width = dma_width_, num_rows = num_rows_;
+    const int depth = bit_depth_;
+    const uint32_t *spread = spread_;
+    const uint16_t *slot = map_.data();
+    uint16_t *values = values_.data();
+    uint16_t *masks = masks_.data();
+    for (uint16_t row = 0; row < num_rows; row++) {
+      // The row's colour bits: for each column, a byte per plane (lo: planes 0-3, hi: planes 4-7), masked by the
+      // halves a pixel maps to
+      for (uint16_t column = 0; column < width; column++, slot += 2) {
+        uint32_t lo = 0, hi = 0, mask = 0;
+        for (int half = 0; half < 2; half++) {
+          const uint16_t pixel = slot[half];
+          if (pixel == NONE)
+            continue;
+          uint8_t r8, g8, b8;
+          read(pixel, r8, g8, b8);
+          const uint32_t r = lut[r8] & 0xFF, g = lut[g8] & 0xFF, b = lut[b8] & 0xFF;
+          const int shift = 3 * half;
+          lo |= (spread[r & 15] | spread[g & 15] << 1 | spread[b & 15] << 2) << shift;
+          hi |= (spread[r >> 4] | spread[g >> 4] << 1 | spread[b >> 4] << 2) << shift;
+          mask |= 0x07u << shift;
+        }
+        const uint32_t mask4 = mask * 0x01010101u;
+        lo &= mask4;
+        hi &= mask4;
+        masks[column] = uint16_t(mask);
+        uint16_t *value = values + column;
+        value[0] = uint16_t(lo & 0xFF);
+        value[width] = uint16_t((lo >> 8) & 0xFF);
+        value[2 * width] = uint16_t((lo >> 16) & 0xFF);
+        value[3 * width] = uint16_t(lo >> 24);
+        value[4 * width] = uint16_t(hi & 0xFF);
+        value[5 * width] = uint16_t((hi >> 8) & 0xFF);
+        value[6 * width] = uint16_t((hi >> 16) & 0xFF);
+        value[7 * width] = uint16_t(hi >> 24);
+      }
+      // Each plane of the row buffer from its start to its end: read, mask, write
+      uint8_t *base = rows[row].data;
+      for (int bit = 0; bit < depth; bit++) {
+        uint16_t *plane = reinterpret_cast<uint16_t *>(base + size_t(bit) * width * 2);
+        const uint16_t *plane_values = values + size_t(bit) * width;
+        uint16_t column = 0;
+        if ((width & 1) == 0) {  // two words at a time: the plane and the arrays are 4-byte aligned
+          WordPair *words = reinterpret_cast<WordPair *>(plane);
+          const WordPair *pair_values = reinterpret_cast<const WordPair *>(plane_values);
+          const WordPair *pair_masks = reinterpret_cast<const WordPair *>(masks);
+          const uint16_t pairs = width / 2;
+          for (uint16_t i = 0; i < pairs; i++)
+            words[i] = (words[i] & ~pair_masks[i]) | pair_values[i];
+          column = width;
+        }
+        for (; column < width; column++)
+          plane[column] = uint16_t((plane[column] & ~masks[column]) | plane_values[column]);
+      }
+    }
+  }
+
 
   bool known_{false}, ready_{false};
   Hub75Rotation rotation_{Hub75Rotation::ROTATE_0};
   uint16_t width_{0}, height_{0}, num_rows_{0}, dma_width_{0};
   int bit_depth_{0};
+  uint32_t spread_[16];
   std::vector<uint16_t> map_;     // [row][column][half]: the source pixel, NONE if none
-  std::vector<uint8_t> planes_;   // [plane][column]: the six colour bits of the current row
-  std::vector<uint8_t> masks_;    // [column]: the colour bits a pixel owns in the current row
+  std::vector<uint16_t> values_;  // [plane][column]: the six colour bits of the current row, masked
+  std::vector<uint16_t> masks_;   // [column]: the colour bits a pixel owns in the current row
 };
 
 }  // namespace hub75
