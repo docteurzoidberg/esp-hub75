@@ -1,0 +1,27 @@
+# ESP-IDF default configuration for color_depth example
+
+# HUB75 Panel Settings (typical 64x64 panel)
+CONFIG_HUB75_PANEL_WIDTH=64
+CONFIG_HUB75_PANEL_HEIGHT=64
+CONFIG_HUB75_WIRING_STANDARD=y
+CONFIG_HUB75_DRIVER_GENERIC=y
+
+# Single panel layout
+CONFIG_HUB75_LAYOUT_ROWS=1
+CONFIG_HUB75_LAYOUT_COLS=1
+CONFIG_HUB75_LAYOUT_HORIZONTAL=y
+
+# 8 bits, and a clock low enough for the lowest bits to be sent once
+CONFIG_HUB75_BIT_DEPTH_8=y
+CONFIG_HUB75_CLK_10MHZ=y
+CONFIG_HUB75_MIN_REFRESH_RATE=60
+CONFIG_HUB75_BRIGHTNESS=128
+
+# What this example compares: build it with and without
+# CONFIG_HUB75_LSB_OE_WEIGHTING=y
+
+# Component features
+CONFIG_HUB75_DOUBLE_BUFFER=y
+
+# Board preset (user should configure via menuconfig)
+CONFIG_HUB75_BOARD_CUSTOM=y

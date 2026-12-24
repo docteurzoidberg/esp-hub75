@@ -52,6 +52,7 @@ Simple examples demonstrating core functionality:
 - **simple_colors** - RGB corner squares + center cross (basic pixel drawing)
 - **gradients** - Smooth color transitions (horizontal, vertical, radial)
 - **brightness** - Runtime brightness control (fade in/out, pulse)
+- **color_depth** - The grey levels a configuration really gives, measured on the OE pin (ESP32-S3), then shown
 
 **Recommended starting point**: `simple_colors`
 
