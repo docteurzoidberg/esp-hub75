@@ -105,6 +105,14 @@ Select via menuconfig: `HUB75 → Color → Gamma Correction Mode`. Without menu
 | `lsbMsbTransitionBit` = 2 | 33 | 100% |
 | `lsbMsbTransitionBit` = 2, `HUB75_LSB_OE_WEIGHTING` | 174 | 94% |
 
+The driver picks `lsbMsbTransitionBit` itself, and the higher it is, the more light the option costs:
+
+| `lsbMsbTransitionBit` (8-bit) | 0 | 1 | 2 | 3 | 4 | 5 | 6-7 |
+|---|---|---|---|---|---|---|---|
+| Light of full white with the option | 99.6% | 98% | 94% | 84% | 66% | 44% | 25% |
+
+Dark tones lose more than white, because they were too bright without the option.
+
 Select via menuconfig: `HUB75 → Color → Weight the lowest bits by OE time`. Without menuconfig (e.g. PlatformIO), use a global build flag: `-DHUB75_LSB_OE_WEIGHTING=1`. See [Architecture](ARCHITECTURE.md#oe-weighting-of-the-lowest-bits-gdma-i2s).
 
 ### When to Use Each Depth

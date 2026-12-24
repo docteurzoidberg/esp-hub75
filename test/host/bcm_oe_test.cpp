@@ -17,17 +17,23 @@ namespace {
 
 struct Setup {
   int bit_depth, transition, dma_width, brightness;  // brightness: after remap_brightness(), 1 to 255
+  int latch_blanking = 1;
 };
 
-// The pixel clocks a buffer is lit for, as set_brightness_oe_internal() computes them (latch_blanking 1).
+// The pixel clocks a buffer is lit for, as set_brightness_oe_internal() sets them.
 int window(const Setup &s, int bit, bool weighted) {
-  const int max_pixels = s.dma_width - 1;
+  const int max_pixels = s.dma_width - s.latch_blanking;
   int display_pixels = (max_pixels * s.brightness) >> 8;
   const int min_bit_for_display = std::max(0, s.bit_depth - 1 - (s.brightness >> 4));
   if (display_pixels == 0 && bit >= min_bit_for_display)
     display_pixels = 1;
   display_pixels = std::min(display_pixels, max_pixels - 1);
-  return weighted ? display_pixels >> lsb_oe_shift(bit, s.bit_depth, s.transition) : display_pixels;
+  if (weighted)
+    display_pixels = weight_oe_window(display_pixels, bit, s.bit_depth, s.transition, s.dma_width, s.latch_blanking);
+  // The window is centered, then the latch blanking blanks both ends
+  const int begin = std::max((s.dma_width - display_pixels) / 2, s.latch_blanking);
+  const int end = std::min((s.dma_width + display_pixels) / 2, s.dma_width - 1 - s.latch_blanking);
+  return std::max(0, end - begin);
 }
 
 // The pixel clocks each bit of a pixel is lit for in a refresh. Two rows, so that the MSB of one is lit while the
@@ -74,32 +80,41 @@ template<int Depth> std::set<int> levels(const std::vector<int> &per_bit) {
 
 int failures = 0, cases = 0;
 
+void fail(const Setup &s, const char *what, int a, double b) {
+  std::printf("FAIL: depth %d transition %d width %d latch_blanking %d brightness %d: ", s.bit_depth, s.transition,
+              s.dma_width, s.latch_blanking, s.brightness);
+  std::printf(what, a, b);
+  failures++;
+}
+
+void check(const Setup &s) {
+  const std::vector<int> per_bit = light_per_bit(s, true);
+  cases++;
+  const int full = window(s, 0, true);  // a whole window: what lights the MSB of the previous row
+  if (full != window(s, 0, false))
+    fail(s, "a full window is %d, not %.0f\n", full, window(s, 0, false));
+  const int full_bit = std::min(s.transition + 1, s.bit_depth - 1);
+  for (int bit = 0; bit < s.bit_depth; bit++) {
+    const double ideal = std::ldexp(double(full), bit - full_bit);
+    if (std::fabs(per_bit[bit] - ideal) > 0.5)  // half a pixel clock lost to the rounding
+      fail(s, "a bit is lit %d, not %.2f\n", per_bit[bit], ideal);
+  }
+  for (int value = 1; value < 1 << s.bit_depth; value++) {
+    if (light(per_bit, value) < light(per_bit, value - 1)) {
+      fail(s, "%d is darker than %.0f\n", value, value - 1);
+      break;
+    }
+  }
+}
+
 template<int Depth> void check_depth() {
   for (int transition = 0; transition < Depth; transition++) {
     for (const int width : {32, 64, 128, 192, 384, 512}) {
-      // From the floor of remap_brightness(): 4 pixels lit
-      for (int brightness = (4 * 256 + width - 2) / (width - 1); brightness <= 255; brightness++) {
-        const Setup s{Depth, transition, width, brightness};
-        const std::vector<int> per_bit = light_per_bit(s, true);
-        cases++;
-        const int full = window(s, 0, true);  // a whole window: what lights the MSB of the previous row
-        const int full_bit = std::min(transition + 1, Depth - 1);
-        for (int bit = 0; bit < Depth; bit++) {
-          const double ideal = std::ldexp(double(full), bit - full_bit);
-          if (std::fabs(per_bit[bit] - ideal) >= 1.0) {  // less than a pixel clock lost to the rounding
-            std::printf("FAIL: depth %d transition %d width %d brightness %d: bit %d lit %d, not %.2f\n", Depth,
-                        transition, width, brightness, bit, per_bit[bit], ideal);
-            failures++;
-          }
-        }
-        for (int value = 1; value < 1 << Depth; value++) {
-          if (light(per_bit, value) < light(per_bit, value - 1)) {
-            std::printf("FAIL: depth %d transition %d width %d brightness %d: %d darker than %d\n", Depth, transition,
-                        width, brightness, value, value - 1);
-            failures++;
-            break;
-          }
-        }
+      for (const int latch_blanking : {0, 1, 2, 4, 10}) {  // Kconfig: 0 to 10
+        // From the floor of remap_brightness(): 4 pixels lit
+        const int max_pixels = width - latch_blanking;
+        for (int brightness = (4 * 256 + max_pixels - 1) / max_pixels; brightness <= 255; brightness++)
+          check({Depth, transition, width, brightness, latch_blanking});
       }
     }
   }

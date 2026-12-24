@@ -71,9 +71,9 @@ Pure BCM would require 255 transmissions per row (1+2+4+8+16+32+64+128). The dri
 
 ### OE Weighting of the Lowest Bits (GDMA, I2S)
 
-`HUB75_LSB_OE_WEIGHTING` (menuconfig: HUB75 → Color, off by default) gives the bits shown once their binary weights back, by halving their OE window at each step down from bit `lsbMsbTransitionBit` + 1. Refresh rate, memory and drawing time do not change; the display is slightly dimmer (6% in the example above).
+`HUB75_LSB_OE_WEIGHTING` (menuconfig: HUB75 → Color, off by default) gives the bits shown once their binary weights back, by halving their OE window at each step down from bit `lsbMsbTransitionBit` + 1. Refresh rate, memory and drawing time do not change; the display is dimmer (full white by 6% with 8 bits and `lsbMsbTransitionBit` = 2, more above: see [Color & Gamma](COLOR_GAMMA.md#bit-depth)).
 
-A panel shows the data latched at the end of the **previous** buffer: while the buffer of bit *b* is shifted in, bit *b*-1 is lit. The OE window of a buffer therefore weights the bit before it (`lsb_oe_shift()` in `src/platforms/bcm_oe.h`):
+A panel shows the data latched at the end of the **previous** buffer: while the buffer of bit *b* is shifted in, bit *b*-1 is lit. The OE window of a buffer therefore weights the bit before it (`weight_oe_window()` in `src/platforms/bcm_oe.h`):
 
 | Buffer sent (8-bit, lsbMsbTransitionBit=2) | Bit lit meanwhile | OE window |
 |---|---|---|
