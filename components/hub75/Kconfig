@@ -894,6 +894,21 @@ menu "HUB75 RGB LED Matrix Driver"
             default 1 if HUB75_GAMMA_CIE1931
             default 2 if HUB75_GAMMA_2_2
 
+        config HUB75_LSB_OE_WEIGHTING
+            bool "Weight the lowest bits by OE time (smoother gradients)"
+            depends on IDF_TARGET_ESP32 || IDF_TARGET_ESP32S2 || IDF_TARGET_ESP32S3
+            default n
+            help
+                To reach the minimum refresh rate, the driver sends the lowest
+                bit planes only once each. They are then lit for as long as one
+                another, which leaves far fewer distinct levels than the bit
+                depth: about 33 per channel instead of 174 with 8 bits, CIE1931
+                and three such planes (lsbMsbTransitionBit=2).
+
+                This option shortens the time these planes are lit (OE) to their
+                binary weights. Refresh rate, memory and drawing time do not
+                change; the display is slightly dimmer (6% in that example).
+
         # Deprecated options (hidden, for backward compatibility)
         config GAMMA_LINEAR
             bool

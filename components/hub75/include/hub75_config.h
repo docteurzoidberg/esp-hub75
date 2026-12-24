@@ -52,6 +52,18 @@ extern "C" {
 #endif
 
 /**
+ * Weight the bit planes that are sent only once by their OE time (0 or 1; GDMA and I2S backends)
+ * Set via menuconfig or override: -DHUB75_LSB_OE_WEIGHTING=1
+ */
+#ifndef HUB75_LSB_OE_WEIGHTING
+#ifdef CONFIG_HUB75_LSB_OE_WEIGHTING
+#define HUB75_LSB_OE_WEIGHTING CONFIG_HUB75_LSB_OE_WEIGHTING
+#else
+#define HUB75_LSB_OE_WEIGHTING 0  // Default: every plane has the same OE window
+#endif
+#endif
+
+/**
  * Use external framebuffers in PSRAM on ESP32-S3 / ESP32-P4.
  * Set via menuconfig or override: -DHUB75_EXTERNAL_FRAMEBUFFERS=0 or 1.
  */

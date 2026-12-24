@@ -67,7 +67,23 @@ Pure BCM would require 255 transmissions per row (1+2+4+8+16+32+64+128). The dri
   - Bit 7: 1+32 = 33×
 - **Total**: 2 + (2+3+5+9+17+33) = 71 transmissions/row
 
-**Trade-off**: Lower bits lose some precision but are perceptually minor (especially with CIE1931 correction).
+**Trade-off**: The lower bits are all lit for the same time, so many values give the same light. With CIE 1931 correction, most of the dark input values only use these bits: with 8 bits and `lsbMsbTransitionBit` = 2, a channel has about 33 distinct levels left instead of 174, which shows as banding in gradients.
+
+### OE Weighting of the Lowest Bits (GDMA, I2S)
+
+`HUB75_LSB_OE_WEIGHTING` (menuconfig: HUB75 → Color, off by default) gives the bits shown once their binary weights back, by halving their OE window at each step down from bit `lsbMsbTransitionBit` + 1. Refresh rate, memory and drawing time do not change; the display is slightly dimmer (6% in the example above).
+
+A panel shows the data latched at the end of the **previous** buffer: while the buffer of bit *b* is shifted in, bit *b*-1 is lit. The OE window of a buffer therefore weights the bit before it (`lsb_oe_shift()` in `src/platforms/bcm_oe.h`):
+
+| Buffer sent (8-bit, lsbMsbTransitionBit=2) | Bit lit meanwhile | OE window |
+|---|---|---|
+| Bit 0 | Bit 7 of the previous row | full |
+| Bit 1 | Bit 0 | 1/8 |
+| Bit 2 | Bit 1 | 1/4 |
+| Bit 3 | Bit 2 | 1/2 |
+| Bits 4-7 | Bits 3-7 | full |
+
+The PARLIO backend lights a bit after its own LAT pulse, within the same buffer, and always weights these bits.
 
 ---
 

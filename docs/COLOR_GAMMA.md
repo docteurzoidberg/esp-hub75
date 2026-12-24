@@ -98,6 +98,15 @@ Select via menuconfig: `HUB75 → Color → Gamma Correction Mode`. Without menu
 
 **Driver auto-adjusts** `lsbMsbTransitionBit` to meet `min_refresh_rate` target.
 
+**Smoother gradients at the same refresh rate** (GDMA and I2S backends): when the log says `Using lsbMsbTransitionBit=N`, the lowest N+1 bits are shown once each and, by default, count as much as one another. `HUB75_LSB_OE_WEIGHTING` restores their weights by shortening the time they are lit:
+
+| 8-bit, CIE 1931 | Distinct levels per channel | Light of full white |
+|---|---|---|
+| `lsbMsbTransitionBit` = 2 | 33 | 100% |
+| `lsbMsbTransitionBit` = 2, `HUB75_LSB_OE_WEIGHTING` | 174 | 94% |
+
+Select via menuconfig: `HUB75 → Color → Weight the lowest bits by OE time`. Without menuconfig (e.g. PlatformIO), use a global build flag: `-DHUB75_LSB_OE_WEIGHTING=1`. See [Architecture](ARCHITECTURE.md#oe-weighting-of-the-lowest-bits-gdma-i2s).
+
 ### When to Use Each Depth
 
 **4-bit / 5-bit**:

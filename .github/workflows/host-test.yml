@@ -11,12 +11,12 @@ permissions:
 
 jobs:
   host-test:
-    name: GDMA drawing on the host
+    name: Host tests
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Draw every case with the fast writer and the v0.4.0 loop
+      - name: Drawing against the v0.4.0 loop, OE weighting on a panel model
         run: make -C test/host check

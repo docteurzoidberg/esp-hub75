@@ -181,6 +181,9 @@ Configure via:
 - `idf.py menuconfig` → HUB75 → Color → Gamma Correction Mode
 - Or, without menuconfig (e.g. PlatformIO), a global define: `build_flags = -DHUB75_GAMMA_MODE=1`
 
+**Smoother gradients** (GDMA and I2S backends, compile-time, off by default):
+- `HUB75_LSB_OE_WEIGHTING=1` weights the lowest bit planes, sent only once to reach the refresh rate, by the time they are lit. See [Color & Gamma](../../docs/COLOR_GAMMA.md#bit-depth).
+
 **Dual-Mode Brightness System:**
 - **Basis brightness** (0-255): Adjusts hardware OE (output enable) timing in DMA buffers
 - **Intensity** (0.0-1.0): Runtime scaling multiplier for smooth dimming without refresh rate changes

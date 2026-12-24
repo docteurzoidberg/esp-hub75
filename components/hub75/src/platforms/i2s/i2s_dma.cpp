@@ -13,6 +13,7 @@
 #if defined(CONFIG_IDF_TARGET_ESP32) || defined(CONFIG_IDF_TARGET_ESP32S2)
 
 #include "i2s_dma.h"
+#include "../bcm_oe.h"                    // For the OE weighting of the lowest bits
 #include "../../color/color_convert.h"    // For RGB565 scaling utilities
 #include "../../panels/scan_patterns.h"   // For scan pattern remapping
 #include "../../panels/panel_layout.h"    // For panel layout remapping
@@ -274,7 +275,8 @@ bool I2sDma::init() {
 
   // Adjust LUT for BCM monotonicity (only needed when lsbMsbTransitionBit > 0)
   // With transition=0, BCM weights are always monotonically non-decreasing
-#if HUB75_GAMMA_MODE == 1 || HUB75_GAMMA_MODE == 2
+  // With HUB75_LSB_OE_WEIGHTING, the OE windows give the lower bits their binary weights: nothing to adjust
+#if (HUB75_GAMMA_MODE == 1 || HUB75_GAMMA_MODE == 2) && !HUB75_LSB_OE_WEIGHTING
   if (lsbMsbTransitionBit_ > 0) {
     int adjusted = adjust_lut_for_bcm(lut_, bit_depth_, lsbMsbTransitionBit_);
     ESP_LOGI(TAG, "Adjusted %d LUT entries for BCM monotonicity (lsbMsbTransitionBit=%d)", adjusted,
@@ -676,8 +678,9 @@ void I2sDma::calculate_bcm_timings() {
   if (lsbMsbTransitionBit_ > 0) {
     ESP_LOGW(TAG,
              "Using lsbMsbTransitionBit=%d, lower %d bits show once "
-             "(reduced color depth for speed)",
-             lsbMsbTransitionBit_, lsbMsbTransitionBit_ + 1);
+             "(%s)",
+             lsbMsbTransitionBit_, lsbMsbTransitionBit_ + 1,
+             HUB75_LSB_OE_WEIGHTING ? "weighted by OE time" : "reduced color depth for speed");
   }
 
   ESP_LOGI(TAG, "BCM timing calculated (lsbMsbTransitionBit used by set_brightness_oe for OE control)");
@@ -776,6 +779,10 @@ void I2sDma::initialize_blank_buffers() {
 // of pixels with OE=LOW (enabled). This dims the display while preserving color
 // accuracy.
 //
+// Bits 0..lsbMsbTransitionBit are the exception: they are sent once, so repetition
+// does not weight them. HUB75_LSB_OE_WEIGHTING shortens their OE window instead
+// (see lsb_oe_shift() in bcm_oe.h).
+//
 // Center-based OE placement
 // -------------------------
 // The enabled region (OE=LOW) is centered in the buffer rather than left-aligned.
@@ -825,7 +832,8 @@ void I2sDma::set_brightness_oe_internal(RowBitPlaneBuffer *buffers, uint8_t brig
       uint16_t *buf = (uint16_t *) (buffers[row].data + (bit * dma_width_ * 2));
 
       // Uniform OE duty cycle: same display_pixels count for all bit planes.
-      // BCM ratios come from descriptor repetition, not OE timing.
+      // BCM ratios come from descriptor repetition, not OE timing (but for the
+      // lowest bits with HUB75_LSB_OE_WEIGHTING, below).
       const int max_pixels = dma_width_ - latch_blanking;
       int display_pixels = (max_pixels * effective_brightness) >> 8;
 
@@ -849,6 +857,11 @@ void I2sDma::set_brightness_oe_internal(RowBitPlaneBuffer *buffers, uint8_t brig
       // Without this margin, brightness=255 would enable all pixels including those
       // near the LAT pulse, potentially causing visible artifacts.
       display_pixels = std::min(display_pixels, max_pixels - 1);
+
+#if HUB75_LSB_OE_WEIGHTING
+      // Bits sent only once: descriptor repetition does not weight them, their OE window does.
+      display_pixels >>= lsb_oe_shift(bit, bit_depth_, lsbMsbTransitionBit_);
+#endif
 
       // Center the enabled region in the buffer
       const int x_min = (dma_width_ - display_pixels) / 2;
