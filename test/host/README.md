@@ -3,7 +3,7 @@
 Draws whole frames with `GdmaFrameWriter` (`gdma_frame_writer.h`, the path `draw_pixels` takes for a whole frame) and
 with the GDMA backend's `draw_pixels` pixel loop of v0.4.0 (`reference_draw.h`, copied verbatim from `gdma_dma.cpp` by
 `make_reference.py`), from the same buffers full of pseudo-random control bits, over panel geometries, layouts, scan
-wirings, rotations, pixel formats and images: 256 frames. The writer's bytes must be the loop's, all of them. The CI
+wirings, rotations, pixel formats and images: 256 frames for each bit depth. The writer's bytes must be the loop's, all of them. The CI
 runs `make check` (`.github/workflows/host-test.yml`).
 
 ```sh

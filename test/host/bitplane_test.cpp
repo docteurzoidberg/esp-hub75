@@ -144,6 +144,6 @@ int main() {
       }
     }
   }
-  std::printf("%d whole frames, %d differ from the v0.4.0 loop\n", cases, failures);
+  std::printf("%d bits: %d whole frames, %d differ from the v0.4.0 loop\n", HUB75_BIT_DEPTH, cases, failures);
   return failures == 0 ? 0 : 1;
 }
