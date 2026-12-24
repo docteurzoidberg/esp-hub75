@@ -907,7 +907,10 @@ menu "HUB75 RGB LED Matrix Driver"
 
                 This option shortens the time these planes are lit (OE) to their
                 binary weights. Refresh rate, memory and drawing time do not
-                change; the display is slightly dimmer (6% in that example).
+                change. The display gets dimmer: full white by 6% in that
+                example, more with a higher lsbMsbTransitionBit (16% at 3, 34%
+                at 4, 8 bits), and dark tones by more than white, since they
+                were too bright.
 
         # Deprecated options (hidden, for backward compatibility)
         config GAMMA_LINEAR

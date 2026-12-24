@@ -20,5 +20,5 @@ code includes.
 
 `bcm_oe_test.cpp` feeds a model of a panel (shift register, latch, OE) with the bit planes in the order of the DMA
 descriptors, and counts how long each bit is lit with `HUB75_LSB_OE_WEIGHTING` (`bcm_oe.h`), at every brightness, for
-several bit depths, transitions and widths. Each bit must be lit in proportion to its weight, to a pixel clock, and a
-greater value must never be darker. `make check` runs it too.
+several bit depths, transitions, widths and latch blankings. Each bit must be lit in proportion to its weight, to half a
+pixel clock, and a greater value must never be darker. `make check` runs it too.

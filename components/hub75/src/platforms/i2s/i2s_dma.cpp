@@ -781,7 +781,7 @@ void I2sDma::initialize_blank_buffers() {
 //
 // Bits 0..lsbMsbTransitionBit are the exception: they are sent once, so repetition
 // does not weight them. HUB75_LSB_OE_WEIGHTING shortens their OE window instead
-// (see lsb_oe_shift() in bcm_oe.h).
+// (see weight_oe_window() in bcm_oe.h).
 //
 // Center-based OE placement
 // -------------------------
@@ -860,7 +860,8 @@ void I2sDma::set_brightness_oe_internal(RowBitPlaneBuffer *buffers, uint8_t brig
 
 #if HUB75_LSB_OE_WEIGHTING
       // Bits sent only once: descriptor repetition does not weight them, their OE window does.
-      display_pixels >>= lsb_oe_shift(bit, bit_depth_, lsbMsbTransitionBit_);
+      display_pixels =
+          weight_oe_window(display_pixels, bit, bit_depth_, lsbMsbTransitionBit_, dma_width_, latch_blanking);
 #endif
 
       // Center the enabled region in the buffer
