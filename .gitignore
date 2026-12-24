@@ -32,5 +32,4 @@ Thumbs.db
 
 # Documentation build
 docs/_build/
-test/host/bitplane_test
-test/host/bcm_oe_test
+test/host/bitplane_test_*

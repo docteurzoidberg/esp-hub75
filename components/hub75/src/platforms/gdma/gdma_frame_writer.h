@@ -30,6 +30,7 @@
 #include <memory>
 #include <new>
 
+#include "hub75_config.h"
 #include "hub75_types.h"
 #include "../../color/color_convert.h"
 
@@ -47,8 +48,10 @@ class GdmaFrameWriter {
     }
   }
 
-  // Deepest bit planes served: one byte of a spread value per plane
-  static constexpr int MAX_BIT_DEPTH = 8;
+  // Deepest bit planes served: one byte of a spread value per plane, four planes to a 32-bit word. The third word
+  // (planes 8-11) is only there in a build of more than 8 bits.
+  static constexpr bool DEEP = HUB75_BIT_DEPTH > 8;
+  static constexpr int MAX_BIT_DEPTH = DEEP ? 12 : 8;
 
   // Builds the map for a frame of width x height pixels. transform(x, y) is the backend's
   // PlatformDma::transform_coordinate: where each pixel lands (its column, row buffer and half), as draw_pixels()
@@ -139,20 +142,22 @@ class GdmaFrameWriter {
     uint16_t *values = values_.get();
     uint16_t *masks = masks_.get();
     for (uint16_t row = 0; row < num_rows; row++) {
-      // The row's colour bits: for each column, a byte per plane (lo: planes 0-3, hi: planes 4-7), masked by the
-      // halves a pixel maps to
+      // The row's colour bits: for each column, a byte per plane (lo: planes 0-3, hi: planes 4-7, top: planes 8-11),
+      // masked by the halves a pixel maps to
       for (uint16_t column = 0; column < width; column++, slot += 2) {
-        uint32_t lo = 0, hi = 0, mask = 0;
+        uint32_t lo = 0, hi = 0, top = 0, mask = 0;
         for (int half = 0; half < 2; half++) {
           const uint16_t pixel = slot[half];
           if (pixel == NONE)
             continue;
           uint8_t r8 = 0, g8 = 0, b8 = 0;
           read(pixel, r8, g8, b8);
-          const uint32_t r = lut[r8] & 0xFF, g = lut[g8] & 0xFF, b = lut[b8] & 0xFF;
+          const uint32_t r = lut[r8], g = lut[g8], b = lut[b8];
           const int shift = 3 * half;
           lo |= (spread[r & 15] | spread[g & 15] << 1 | spread[b & 15] << 2) << shift;
-          hi |= (spread[r >> 4] | spread[g >> 4] << 1 | spread[b >> 4] << 2) << shift;
+          hi |= (spread[(r >> 4) & 15] | spread[(g >> 4) & 15] << 1 | spread[(b >> 4) & 15] << 2) << shift;
+          if constexpr (DEEP)
+            top |= (spread[(r >> 8) & 15] | spread[(g >> 8) & 15] << 1 | spread[(b >> 8) & 15] << 2) << shift;
           mask |= 0x07u << shift;
         }
         const uint32_t mask4 = mask * 0x01010101u;
@@ -168,6 +173,13 @@ class GdmaFrameWriter {
         value[5 * width] = uint16_t((hi >> 8) & 0xFF);
         value[6 * width] = uint16_t((hi >> 16) & 0xFF);
         value[7 * width] = uint16_t(hi >> 24);
+        if constexpr (DEEP) {
+          top &= mask4;
+          value[8 * width] = uint16_t(top & 0xFF);
+          value[9 * width] = uint16_t((top >> 8) & 0xFF);
+          value[10 * width] = uint16_t((top >> 16) & 0xFF);
+          value[11 * width] = uint16_t(top >> 24);
+        }
       }
       // Each plane of the row buffer from its start to its end: read, mask, write
       uint8_t *base = rows[row].data;
